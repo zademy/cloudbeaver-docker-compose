@@ -1,0 +1,575 @@
+= Contributing to CloudBeaver Docker Setup
+:toc: left
+:toclevels: 3
+:icons: font
+:source-highlighter: highlightjs
+:sectnums:
+:sectlinks:
+:description: Contributing guidelines for CloudBeaver Docker Setup project
+:keywords: Contributing, Guidelines, Development, Pull Requests
+:author: CloudBeaver Docker Setup Contributors
+:revdate: 2025-10-23
+:repo-url: https://github.com/zademy/cloudbeaver-docker-compose
+
+First off, thank you for considering contributing to this project! It's people like you that make this tool better for everyone.
+
+This is a **free, community-driven open source project**. We believe in the power of collaboration and welcome contributions from developers of all skill levels.
+
+== Table of Contents
+
+* <<code-of-conduct>>
+* <<how-can-i-contribute>>
+* <<development-setup>>
+* <<pull-request-process>>
+* <<style-guidelines>>
+* <<community>>
+
+[#code-of-conduct]
+== Code of Conduct
+
+This project and everyone participating in it is governed by our link:CODE_OF_CONDUCT.md[Code of Conduct]. By participating, you are expected to uphold this code. Please report unacceptable behavior to the project maintainers.
+
+[#how-can-i-contribute]
+== How Can I Contribute?
+
+=== Reporting Bugs
+
+Before creating bug reports, please check the existing issues to avoid duplicates. When creating a bug report, include as many details as possible:
+
+.Bug Report Template
+[source,markdown]
+----
+**Describe the bug**
+A clear and concise description of what the bug is.
+
+**To Reproduce**
+Steps to reproduce the behavior:
+1. Go to '...'
+2. Click on '...'
+3. Scroll down to '...'
+4. See error
+
+**Expected behavior**
+What you expected to happen.
+
+**Environment:**
+ - OS: [e.g. Windows 11, Ubuntu 22.04]
+ - Docker Version: [e.g. 24.0.5]
+ - Docker Compose Version: [e.g. v2.20.0]
+ - CloudBeaver Version: [e.g. latest, 23.2.0]
+
+**Logs:**
+```
+Paste relevant logs here
+```
+
+**Additional context**
+Any other context about the problem.
+----
+
+=== Suggesting Enhancements
+
+Enhancement suggestions are tracked as GitHub issues. When creating an enhancement suggestion:
+
+.Enhancement Template
+[source,markdown]
+----
+**Is your feature request related to a problem?**
+A clear description of the problem.
+
+**Describe the solution you'd like**
+A clear description of what you want to happen.
+
+**Describe alternatives you've considered**
+Alternative solutions or features you've considered.
+
+**Additional context**
+Any other context, screenshots, or examples.
+----
+
+=== Your First Code Contribution
+
+Unsure where to begin? Look for issues labeled:
+
+* `good first issue` - Simple issues perfect for newcomers
+* `help wanted` - Issues that need assistance
+* `documentation` - Documentation improvements
+
+=== Pull Requests
+
+. *Fork the Repository*
++
+[source,bash]
+----
+git clone https://github.com/zademy/cloudbeaver-docker-compose.git
+cd cloudbeaver-docker-compose
+----
+
+. *Create a Branch*
++
+[source,bash]
+----
+git checkout -b feature/amazing-feature
+# or
+git checkout -b fix/bug-fix
+----
+
+. *Make Your Changes*
+** Follow the <<style-guidelines>>
+** Test your changes thoroughly
+** Update documentation if needed
+
+. *Commit Your Changes*
++
+[source,bash]
+----
+git add .
+git commit -m "Add amazing feature"
+----
+
+. *Push to Your Fork*
++
+[source,bash]
+----
+git push origin feature/amazing-feature
+----
+
+. *Open a Pull Request*
+** Use a clear, descriptive title
+** Reference any related issues
+** Provide a detailed description of changes
+
+[#development-setup]
+== Development Setup
+
+=== Prerequisites
+
+[source,bash]
+----
+# Verify installations
+docker --version          # Docker 20.10+
+docker compose version    # Docker Compose V2
+----
+
+=== Local Testing
+
+. *Clone and Setup*
++
+[source,bash]
+----
+git clone <your-fork-url>
+cd cloud-beaver
+----
+
+. *Test Configuration*
++
+[source,bash]
+----
+# Validate docker-compose.yml
+docker compose config
+
+# Start services
+docker compose up -d
+
+# View logs
+docker compose logs -f
+----
+
+. *Test Changes*
++
+[source,bash]
+----
+# Access CloudBeaver
+# Open http://localhost:8978
+
+# Check health
+docker compose ps
+----
+
+. *Cleanup*
++
+[source,bash]
+----
+docker compose down -v
+----
+
+=== Testing Checklist
+
+Before submitting a PR, ensure:
+
+* [ ] `docker compose config` validates without errors
+* [ ] Services start successfully with `docker compose up -d`
+* [ ] Health checks pass
+* [ ] CloudBeaver is accessible at `http://localhost:8978`
+* [ ] Logs show no errors
+* [ ] Documentation is updated (if applicable)
+* [ ] Changes work on both Linux and Windows (if possible)
+
+[#pull-request-process]
+== Pull Request Process
+
+=== 1. PR Requirements
+
+*Clear Title:* Use format `[Type] Brief description`
+
+* *Types:* `Feature`, `Fix`, `Docs`, `Refactor`, `Test`, `Chore`
+* *Example:* `[Feature] Add PostgreSQL service to docker-compose`
+
+*Description:* Include:
+
+* What changed
+* Why it changed
+* How to test it
+* Related issues (use `Fixes #123` or `Closes #123`)
+
+*Documentation:* Update relevant docs:
+
+* `README.md` for feature changes
+* `ARCHITECTURE.adoc` for architectural changes
+
+=== 2. Review Process
+
+. *Automated Checks:* Ensure CI/CD passes (if configured)
+. *Maintainer Review:* At least one maintainer approval required
+. *Testing:* Maintainers may test changes locally
+. *Feedback:* Address requested changes promptly
+
+=== 3. Merging
+
+* PRs are merged using *Squash and Merge* for clean history
+* Delete your branch after merging
+* Close related issues if applicable
+
+[#style-guidelines]
+== Style Guidelines
+
+=== Docker Compose Style
+
+[source,yaml]
+----
+# ✅ Good: Modern format, no version directive
+services:
+  service-name:
+    image: organization/image:tag
+    container_name: descriptive-name
+    restart: unless-stopped
+    # ... rest of configuration
+
+# ❌ Bad: Outdated version directive
+version: '3.8'
+services:
+  ...
+----
+
+=== Configuration Standards
+
+==== 1. Volume Management
+
+[source,yaml]
+----
+# ✅ Good: Docker-managed volumes
+volumes:
+  - volume-name:/container/path
+
+# ❌ Avoid: Host-mounted paths (use only when necessary)
+volumes:
+  - ./host/path:/container/path
+----
+
+==== 2. Logging Configuration
+
+[source,yaml]
+----
+# ✅ Required: Size-limited logs
+logging:
+  driver: "json-file"
+  options:
+    max-size: "5m"
+    max-file: "2"
+----
+
+==== 3. Environment Variables
+
+[source,yaml]
+----
+# ✅ Good: Descriptive, grouped logically
+environment:
+  # Server Configuration
+  - SERVICE_PORT=8978
+  
+  # Security Settings
+  - ENABLE_AUTH=true
+----
+
+=== Documentation Style
+
+==== 1. Markdown
+
+* Use ATX-style headers (`#` not underlines)
+* Add blank lines around code blocks
+* Use tables for structured data
+* Include examples where helpful
+
+==== 2. AsciiDoc
+
+* Use proper document attributes
+* Include table of contents for long documents
+* Use source blocks with language specification
+* Cross-reference related documents
+
+==== 3. Code Examples
+
+[source,bash]
+----
+# ✅ Good: Include context and comments
+# Start the services in detached mode
+docker compose up -d
+
+# ❌ Bad: No context
+docker compose up -d
+----
+
+==== 4. Links
+
+* Use relative links for internal docs: `link:SECURITY.md[Security Policy]`
+* Use absolute URLs for external resources
+
+=== Commit Message Guidelines
+
+Follow the https://www.conventionalcommits.org/[Conventional Commits] specification:
+
+[source]
+----
+<type>[optional scope]: <description>
+
+[optional body]
+
+[optional footer(s)]
+----
+
+*Types:*
+
+* `feat`: New feature
+* `fix`: Bug fix
+* `docs`: Documentation only
+* `style`: Code style changes (formatting, etc.)
+* `refactor`: Code refactoring
+* `test`: Adding tests
+* `chore`: Maintenance tasks
+
+*Examples:*
+
+[source,bash]
+----
+# Feature
+feat(compose): add PostgreSQL service with auto-init
+
+# Bug fix
+fix(healthcheck): correct CloudBeaver health check endpoint
+
+# Documentation
+docs(readme): add PostgreSQL connection instructions
+
+# Multiple scopes
+feat(compose,docs): add backup service and documentation
+----
+
+== Project Structure
+
+[source]
+----
+cloud-beaver/
+├── docker-compose.yml       # Main configuration
+├── README.md               # Project overview
+├── LICENSE                 # Apache License 2.0
+├── CONTRIBUTING.adoc       # This file
+├── CODE_OF_CONDUCT.md      # Code of conduct
+└── ARCHITECTURE.adoc       # Architecture documentation
+----
+
+== Areas for Contribution
+
+=== High Priority
+
+* [ ] Example configurations for different databases
+* [ ] Backup and restore scripts
+* [ ] Monitoring integration examples
+* [ ] HTTPS/TLS setup guides
+* [ ] Multi-environment examples (dev, staging, prod)
+
+=== Documentation
+
+* [ ] Video tutorials
+* [ ] Troubleshooting guides
+* [ ] Performance tuning guide
+* [ ] Migration guides
+* [ ] FAQ section
+
+=== Testing
+
+* [ ] Automated testing scripts
+* [ ] Integration tests
+* [ ] Performance benchmarks
+* [ ] Security scanning
+
+=== Features
+
+* [ ] Additional database services (MySQL, MongoDB, etc.)
+* [ ] Prometheus/Grafana monitoring
+* [ ] Backup automation
+* [ ] Multi-instance setup
+* [ ] Kubernetes manifests
+
+== Getting Help
+
+=== Resources
+
+* *Documentation:* Start with link:README.md[README]
+* *Architecture:* See link:ARCHITECTURE.adoc[ARCHITECTURE]
+* *Issues:* Check {repo-url}/issues[existing issues]
+* *Discussions:* Join {repo-url}/discussions[GitHub Discussions]
+
+=== Communication Channels
+
+* *GitHub Issues:* Bug reports and feature requests
+* *GitHub Discussions:* Questions and general discussion
+* *Pull Requests:* Code reviews and feedback
+
+=== Response Times
+
+* *Issues:* We aim to respond within 48 hours
+* *Pull Requests:* Initial review within 1 week
+* *Security Issues:* Within 24-48 hours
+
+== Recognition
+
+Contributors will be recognized in the following ways:
+
+* Listed in the project's README (if desired)
+* Mentioned in release notes for significant contributions
+* GitHub contributor badge on the repository
+
+== License
+
+By contributing, you agree that your contributions will be licensed under the Apache License 2.0. See link:LICENSE[LICENSE] for details.
+
+== Questions?
+
+Don't hesitate to ask questions! We're here to help:
+
+. Check {repo-url}/discussions[existing discussions]
+. Search {repo-url}/issues?q=is%3Aissue+is%3Aclosed[closed issues]
+. Open a new {repo-url}/discussions/new[discussion] or {repo-url}/issues/new[issue]
+
+'''
+
+*Thank you for contributing! 🎉*
+
+Every contribution, no matter how small, makes a difference. Whether it's fixing a typo, improving documentation, or adding a new feature - we appreciate your effort!
+
+== Quick Reference
+
+=== Common Commands
+
+[source,bash]
+----
+# Validate configuration
+docker compose config
+
+# Start services
+docker compose up -d
+
+# View logs
+docker compose logs -f cloudbeaver
+
+# Check status
+docker compose ps
+
+# Stop services
+docker compose down
+
+# Stop and remove volumes (WARNING: deletes data)
+docker compose down -v
+
+# Restart services
+docker compose restart
+
+# Pull latest images
+docker compose pull
+----
+
+=== Git Workflow
+
+[source,bash]
+----
+# 1. Fork and clone
+git clone https://github.com/YOUR-USERNAME/cloudbeaver-docker-compose.git
+cd cloudbeaver-docker-compose
+
+# 2. Create feature branch
+git checkout -b feature/my-feature
+
+# 3. Make changes and commit
+git add .
+git commit -m "feat: add my feature"
+
+# 4. Push to your fork
+git push origin feature/my-feature
+
+# 5. Open Pull Request on GitHub
+----
+
+=== Issue Labels
+
+[cols="1,2", options="header"]
+|===
+|Label |Description
+
+|`bug`
+|Something isn't working
+
+|`documentation`
+|Improvements or additions to documentation
+
+|`enhancement`
+|New feature or request
+
+|`good first issue`
+|Good for newcomers
+
+|`help wanted`
+|Extra attention is needed
+
+|`question`
+|Further information is requested
+
+|`wontfix`
+|This will not be worked on
+
+|`duplicate`
+|This issue or pull request already exists
+
+|`invalid`
+|This doesn't seem right
+|===
+
+== Additional Resources
+
+=== External Documentation
+
+* https://dbeaver.com/docs/cloudbeaver/[CloudBeaver Official Documentation]
+* https://github.com/dbeaver/cloudbeaver[CloudBeaver GitHub Repository]
+* https://docs.docker.com/compose/[Docker Compose Documentation]
+* https://containrrr.dev/watchtower/[Watchtower Documentation]
+* https://www.conventionalcommits.org/[Conventional Commits Specification]
+
+=== Learning Resources
+
+* https://docs.docker.com/get-started/[Docker Getting Started]
+* https://asciidoc.org/[AsciiDoc Syntax Guide]
+* https://guides.github.com/[GitHub Guides]
+* https://git-scm.com/book/en/v2[Pro Git Book]
+
+'''
+
+_Last Updated: 2025-10-23_

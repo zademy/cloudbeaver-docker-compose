@@ -1,0 +1,974 @@
+= CloudBeaver Docker Setup - Architecture Documentation
+:toc: left
+:toclevels: 3
+:icons: font
+:source-highlighter: highlightjs
+:sectnums:
+:sectlinks:
+:imagesdir: ./docs/images
+:description: Detailed architecture documentation for CloudBeaver Docker deployment
+:keywords: CloudBeaver, Docker, Architecture, Database Management
+:author: CloudBeaver Docker Setup Contributors
+:revdate: 2025-10-23
+:version: 1.0.0
+:repo-url: https://github.com/zademy/cloudbeaver-docker-compose
+
+== Overview
+
+This document provides a comprehensive architectural overview of the CloudBeaver Docker Compose deployment, including service interactions, data flows, security boundaries, and deployment patterns.
+
+NOTE: This is a **free, community-driven open source project** hosted at {repo-url}. Contributions and feedback are welcome!
+
+=== Purpose
+
+CloudBeaver Docker Setup provides a production-ready, containerized deployment of CloudBeaver - a web-based database management tool that supports multiple database systems including PostgreSQL, MySQL, MariaDB, SQL Server, Oracle, and others.
+
+=== Key Components
+
+[plantuml, architecture-overview, svg]
+....
+@startuml
+!define RECTANGLE rectangle
+
+cloud "User Browser" as browser
+package "Docker Host" {
+    RECTANGLE "CloudBeaver\nPort 8978" as cloudbeaver
+    RECTANGLE "Watchtower\n(Update Manager)" as watchtower
+    database "cloudbeaver-workspace\nVolume" as workspace
+    database "cloudbeaver-conf\nVolume" as conf
+    RECTANGLE "Bridge Network\ncloudbeaver-network" as network
+}
+
+cloud "External Database\n(PostgreSQL, MySQL, etc.)" as extdb
+cloud "Docker Hub" as dockerhub
+
+browser --> cloudbeaver : HTTP/HTTPS
+cloudbeaver --> workspace : Read/Write
+cloudbeaver --> conf : Read/Write
+cloudbeaver --> extdb : Database Connection
+watchtower --> dockerhub : Check Updates
+watchtower ..> cloudbeaver : Update Container
+@enduml
+....
+
+== System Architecture
+
+=== High-Level Architecture
+
+The system consists of two primary services running in Docker containers:
+
+. *CloudBeaver Service* - Web-based database management interface
+. *Watchtower Service* - Automated container update manager
+
+=== Component Diagram
+
+[source,mermaid]
+----
+graph TB
+    subgraph "Docker Compose Environment"
+        CB[CloudBeaver Container]
+        WT[Watchtower Container]
+        WSV[Workspace Volume]
+        CFV[Config Volume]
+        NET[Bridge Network]
+        
+        CB --> WSV
+        CB --> CFV
+        CB -.-> NET
+        WT -.-> NET
+        WT -.-> CB
+    end
+    
+    USER[Web Browser] -->|Port 8978| CB
+    CB -->|Database Queries| DB[(External Databases)]
+    WT -->|Pull Updates| DH[Docker Hub]
+----
+
+== Service Details
+
+=== CloudBeaver Service
+
+==== Configuration
+
+[source,yaml]
+----
+services:
+  cloudbeaver:
+    image: dbeaver/cloudbeaver:latest
+    container_name: cloudbeaver
+    restart: unless-stopped
+    ports:
+      - "8978:8978"
+    volumes:
+      - cloudbeaver-workspace:/opt/cloudbeaver/workspace
+      - cloudbeaver-conf:/opt/cloudbeaver/conf
+----
+
+==== Environment Variables
+
+[cols="1,2,1", options="header"]
+|===
+|Variable |Purpose |Default Value
+
+|CLOUDBEAVER_SERVICE_PORT
+|Web interface listening port
+|8978
+
+|CLOUDBEAVER_WORKSPACE_LOCATION
+|Internal workspace directory
+|workspace
+
+|CLOUDBEAVER_BRUTE_FORCE_PROTECTION_ENABLED
+|Enable login attempt limiting
+|true
+
+|CLOUDBEAVER_MAX_FAILED_LOGINS
+|Maximum failed login attempts
+|10
+
+|CLOUDBEAVER_BLOCK_PERIOD
+|Block duration (seconds)
+|300
+
+|CLOUDBEAVER_EXPIRE_SESSION_AFTER_PERIOD
+|Session timeout (milliseconds)
+|1800000
+
+|CLOUDBEAVER_APP_ANONYMOUS_ACCESS_ENABLED
+|Allow anonymous access
+|false
+
+|CLOUDBEAVER_APP_SUPPORTS_CUSTOM_CONNECTIONS
+|Allow custom database connections
+|true
+|===
+
+==== Volume Mounts
+
+[cols="1,2", options="header"]
+|===
+|Volume |Purpose
+
+|`cloudbeaver-workspace:/opt/cloudbeaver/workspace`
+|User workspaces, saved queries, scripts, and user data
+
+|`cloudbeaver-conf:/opt/cloudbeaver/conf`
+|Configuration files, connection settings, and preferences
+|===
+
+==== Health Check
+
+[source,yaml]
+----
+healthcheck:
+  test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:8978"]
+  interval: 30s
+  timeout: 10s
+  retries: 3
+  start_period: 40s
+----
+
+*Health Check Flow:*
+
+. Wait 40 seconds after container start (start_period)
+. Every 30 seconds, attempt wget to `http://localhost:8978`
+. Timeout after 10 seconds if no response
+. Mark unhealthy after 3 consecutive failures
+
+=== Watchtower Service
+
+==== Purpose
+
+Watchtower automatically monitors and updates Docker containers to their latest versions, ensuring security patches and feature updates are applied automatically.
+
+==== Configuration
+
+[source,yaml]
+----
+watchtower:
+  image: containrrr/watchtower:latest
+  container_name: cloudbeaver-watchtower
+  restart: unless-stopped
+  volumes:
+    - /var/run/docker.sock:/var/run/docker.sock
+----
+
+==== Environment Variables
+
+[cols="1,2,1", options="header"]
+|===
+|Variable |Purpose |Default Value
+
+|WATCHTOWER_POLL_INTERVAL
+|Update check interval (seconds)
+|86400 (24h)
+
+|WATCHTOWER_SCOPE
+|Container monitoring scope
+|cloudbeaver
+
+|WATCHTOWER_CLEANUP
+|Remove old images after update
+|true
+
+|WATCHTOWER_INCLUDE_STOPPED
+|Monitor stopped containers
+|true
+
+|WATCHTOWER_INCLUDE_RESTARTING
+|Monitor restarting containers
+|true
+
+|WATCHTOWER_DEBUG
+|Enable debug logging
+|false
+
+|WATCHTOWER_RUN_ONCE
+|Run once and exit
+|false
+|===
+
+==== Update Flow
+
+[source,mermaid]
+----
+sequenceDiagram
+    participant W as Watchtower
+    participant DH as Docker Hub
+    participant CB as CloudBeaver
+    
+    loop Every 24 hours
+        W->>DH: Check for new image
+        alt New version available
+            DH->>W: New image found
+            W->>W: Pull new image
+            W->>CB: Stop container
+            W->>CB: Start with new image
+            W->>W: Remove old image
+        else No update
+            DH->>W: Already latest
+        end
+    end
+----
+
+== Networking Architecture
+
+=== Network Configuration
+
+[source,yaml]
+----
+networks:
+  cloudbeaver-network:
+    driver: bridge
+----
+
+=== Network Topology
+
+[source,mermaid]
+----
+graph LR
+    subgraph "Host Network"
+        EXT[External Access]
+    end
+    
+    subgraph "Bridge Network: cloudbeaver-network"
+        CB[CloudBeaver<br/>172.x.x.2]
+        WT[Watchtower<br/>172.x.x.3]
+    end
+    
+    subgraph "External Services"
+        DB[(Databases)]
+        DH[Docker Hub]
+    end
+    
+    EXT -->|Port 8978| CB
+    CB -->|Internal| WT
+    CB -->|Database Protocol| DB
+    WT -->|HTTPS| DH
+----
+
+=== Port Mappings
+
+[cols="1,1,2", options="header"]
+|===
+|Host Port |Container Port |Purpose
+
+|8978
+|8978
+|CloudBeaver web interface (HTTP)
+
+|N/A
+|N/A
+|Watchtower (no exposed ports)
+|===
+
+=== Security Boundaries
+
+. *External → Host*: Only port 8978 exposed
+. *Host → Container*: Isolated bridge network
+. *Container → External*: Outbound allowed for database connections
+. *Watchtower → Docker*: Requires Docker socket access
+
+== Data Flow
+
+=== User Authentication Flow
+
+[source,mermaid]
+----
+sequenceDiagram
+    actor User
+    participant Browser
+    participant CloudBeaver
+    participant Workspace
+    
+    User->>Browser: Access http://localhost:8978
+    Browser->>CloudBeaver: GET /
+    CloudBeaver->>CloudBeaver: Check session
+    
+    alt Not authenticated
+        CloudBeaver->>Browser: Login page
+        Browser->>User: Display login
+        User->>Browser: Enter credentials
+        Browser->>CloudBeaver: POST /api/auth/login
+        CloudBeaver->>CloudBeaver: Validate credentials
+        CloudBeaver->>CloudBeaver: Check brute force limits
+        
+        alt Valid credentials
+            CloudBeaver->>Workspace: Create session
+            CloudBeaver->>Browser: Session token
+            Browser->>User: Dashboard
+        else Invalid credentials
+            CloudBeaver->>CloudBeaver: Increment failed attempts
+            CloudBeaver->>Browser: Error message
+            
+            alt Max attempts exceeded
+                CloudBeaver->>CloudBeaver: Block IP (300s)
+                CloudBeaver->>Browser: Account locked
+            end
+        end
+    else Already authenticated
+        CloudBeaver->>Browser: Dashboard
+    end
+----
+
+=== Database Connection Flow
+
+[source,mermaid]
+----
+sequenceDiagram
+    actor User
+    participant CloudBeaver
+    participant Database
+    participant Workspace
+    
+    User->>CloudBeaver: Create new connection
+    CloudBeaver->>User: Connection form
+    User->>CloudBeaver: Submit (host, port, db, user, password)
+    
+    Note over CloudBeaver: IMPORTANT: Password required<br/>for PostgreSQL SCRAM auth
+    
+    CloudBeaver->>Database: Test connection
+    
+    alt Connection successful
+        Database->>CloudBeaver: Success
+        CloudBeaver->>Workspace: Save connection config
+        CloudBeaver->>User: Connection saved
+    else Connection failed
+        Database->>CloudBeaver: Error (e.g., auth failure)
+        CloudBeaver->>User: Error message
+        
+        Note over User: Common errors:<br/>- No password provided<br/>- Invalid credentials<br/>- Network unreachable
+    end
+    
+    User->>CloudBeaver: Execute query
+    CloudBeaver->>Database: SQL query
+    Database->>CloudBeaver: Result set
+    CloudBeaver->>Workspace: Save query history
+    CloudBeaver->>User: Display results
+----
+
+=== PostgreSQL SCRAM Authentication
+
+WARNING: PostgreSQL requires a password when using SCRAM-based authentication. Connection attempts without a password will fail with:
+`PSQLException: The server requested SCRAM-based authentication, but no password was provided`
+
+[source,mermaid]
+----
+graph TB
+    A[User creates<br/>PostgreSQL connection] --> B{Password<br/>provided?}
+    B -->|No| C[Connection fails<br/>SCRAM auth error]
+    B -->|Yes| D[CloudBeaver attempts<br/>connection]
+    D --> E{Valid<br/>credentials?}
+    E -->|Yes| F[Connection successful]
+    E -->|No| G[Authentication failed]
+    
+    style C fill:#ffcccc
+    style G fill:#ffcccc
+    style F fill:#ccffcc
+----
+
+== Storage Architecture
+
+=== Volume Management
+
+All persistent data is stored in Docker-managed volumes (not host-mounted paths) as per project standards.
+
+[cols="1,1,2", options="header"]
+|===
+|Volume Name |Mount Point |Contents
+
+|cloudbeaver-workspace
+|/opt/cloudbeaver/workspace
+|User workspaces, saved queries, scripts, ER diagrams, data exports
+
+|cloudbeaver-conf
+|/opt/cloudbeaver/conf
+|Configuration files, connection metadata, user preferences, security settings
+|===
+
+=== Data Persistence
+
+[source,mermaid]
+----
+graph TB
+    subgraph "Docker Volumes"
+        WSP[cloudbeaver-workspace]
+        CNF[cloudbeaver-conf]
+    end
+    
+    subgraph "Volume Contents"
+        direction LR
+        WSP --> |Contains| W1[User queries]
+        WSP --> W2[SQL scripts]
+        WSP --> W3[ER diagrams]
+        WSP --> W4[Bookmarks]
+        
+        CNF --> C1[Connections]
+        CNF --> C2[User accounts]
+        CNF --> C3[Settings]
+        CNF --> C4[Certificates]
+    end
+    
+    subgraph "Lifecycle"
+        START[Container starts] --> MOUNT[Mount volumes]
+        MOUNT --> RUN[CloudBeaver runs]
+        RUN --> SAVE[Save changes]
+        SAVE --> PERSIST[Data persists]
+        STOP[Container stops] --> PERSIST
+        RESTART[Container restarts] --> MOUNT
+    end
+----
+
+=== Backup Strategy
+
+[source,bash]
+----
+# Backup workspace volume
+docker run --rm \
+  -v cloudbeaver-workspace:/data \
+  -v $(pwd)/backups:/backup \
+  alpine tar czf /backup/workspace-$(date +%Y%m%d).tar.gz /data
+
+# Backup configuration volume
+docker run --rm \
+  -v cloudbeaver-conf:/data \
+  -v $(pwd)/backups:/backup \
+  alpine tar czf /backup/conf-$(date +%Y%m%d).tar.gz /data
+----
+
+== Logging Architecture
+
+=== Log Configuration
+
+All containers use JSON file logging with size restrictions:
+
+[source,yaml]
+----
+logging:
+  driver: "json-file"
+  options:
+    max-size: "5m"    # Maximum 5MB per file
+    max-file: "2"     # Keep 2 files maximum
+----
+
+=== Log Rotation
+
+[source,mermaid]
+----
+graph LR
+    A[Container logs] --> B{File size<br/>> 5MB?}
+    B -->|No| C[Append to current file]
+    B -->|Yes| D[Rotate file]
+    D --> E{Files count<br/>> 2?}
+    E -->|No| F[Create new file]
+    E -->|Yes| G[Delete oldest file]
+    G --> F
+    F --> C
+----
+
+=== Log Locations
+
+[source,bash]
+----
+# Container log locations
+/var/lib/docker/containers/<container-id>/<container-id>-json.log
+
+# View logs with Docker
+docker compose logs cloudbeaver -f
+docker compose logs watchtower -f
+----
+
+== Security Architecture
+
+=== Security Layers
+
+[source,mermaid]
+----
+graph TB
+    subgraph "External Layer"
+        FW[Firewall]
+        RP[Reverse Proxy<br/>HTTPS/TLS]
+    end
+    
+    subgraph "Application Layer"
+        AUTH[Authentication<br/>Brute Force Protection]
+        SESS[Session Management<br/>30min timeout]
+        RBAC[Role-Based Access Control]
+    end
+    
+    subgraph "Network Layer"
+        NET[Bridge Network Isolation]
+        PORTS[Minimal Port Exposure]
+    end
+    
+    subgraph "Data Layer"
+        VOL[Volume Encryption]
+        CREDS[Credential Storage]
+    end
+    
+    FW --> RP
+    RP --> AUTH
+    AUTH --> SESS
+    SESS --> RBAC
+    RBAC --> NET
+    NET --> PORTS
+    PORTS --> VOL
+    VOL --> CREDS
+----
+
+=== Authentication Flow
+
+[source,mermaid]
+----
+stateDiagram-v2
+    [*] --> Unauthenticated
+    Unauthenticated --> LoginAttempt: User submits credentials
+    LoginAttempt --> CheckBruteForce: Validate input
+    CheckBruteForce --> Blocked: IP blocked (>10 attempts)
+    CheckBruteForce --> ValidateCredentials: IP allowed
+    ValidateCredentials --> IncrementFailures: Invalid
+    ValidateCredentials --> Authenticated: Valid
+    IncrementFailures --> Unauthenticated: Failed count < 10
+    IncrementFailures --> Blocked: Failed count >= 10
+    Blocked --> Unauthenticated: After 300s
+    Authenticated --> SessionTimeout: 30min inactive
+    SessionTimeout --> Unauthenticated: Session expired
+    Authenticated --> [*]: Logout
+----
+
+=== Security Features
+
+[cols="1,2,1", options="header"]
+|===
+|Feature |Implementation |Status
+
+|Brute Force Protection
+|Max 10 failed logins, 5min block
+|✅ Enabled
+
+|Session Timeout
+|30 minutes inactivity
+|✅ Enabled
+
+|Anonymous Access
+|Disabled by default
+|✅ Disabled
+
+|Network Isolation
+|Bridge network
+|✅ Enabled
+
+|HTTPS/TLS
+|Requires reverse proxy
+|⚠️ Manual setup
+
+|Volume Encryption
+|Host-level encryption
+|⚠️ Optional
+
+|Password Storage
+|Encrypted in conf volume
+|✅ Enabled
+|===
+
+== Deployment Patterns
+
+=== Single-Host Deployment (Current)
+
+[source,mermaid]
+----
+graph TB
+    subgraph "Single Docker Host"
+        subgraph "CloudBeaver Stack"
+            CB[CloudBeaver]
+            WT[Watchtower]
+        end
+        
+        subgraph "Storage"
+            V1[Workspace Volume]
+            V2[Config Volume]
+        end
+    end
+    
+    USER[Users] -->|Port 8978| CB
+    CB --> V1
+    CB --> V2
+    WT -.->|Updates| CB
+----
+
+=== Multi-Database Deployment
+
+[source,yaml]
+----
+services:
+  cloudbeaver:
+    # ... existing config ...
+  
+  postgres:
+    image: postgres:16-alpine
+    container_name: postgres-db
+    restart: unless-stopped
+    environment:
+      - POSTGRES_DB=mydb
+      - POSTGRES_USER=dbuser
+      - POSTGRES_PASSWORD=securepassword
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - cloudbeaver-network
+  
+  mysql:
+    image: mysql:8
+    container_name: mysql-db
+    restart: unless-stopped
+    environment:
+      - MYSQL_ROOT_PASSWORD=rootpassword
+      - MYSQL_DATABASE=mydb
+      - MYSQL_USER=dbuser
+      - MYSQL_PASSWORD=securepassword
+    volumes:
+      - mysql-data:/var/lib/mysql
+    networks:
+      - cloudbeaver-network
+
+volumes:
+  postgres-data:
+  mysql-data:
+  # ... existing volumes ...
+----
+
+=== High-Availability Deployment
+
+[source,mermaid]
+----
+graph TB
+    LB[Load Balancer<br/>HAProxy/Nginx]
+    
+    subgraph "Host 1"
+        CB1[CloudBeaver 1]
+        V1[Shared Volume]
+    end
+    
+    subgraph "Host 2"
+        CB2[CloudBeaver 2]
+        V2[Shared Volume]
+    end
+    
+    subgraph "Shared Storage"
+        NFS[NFS/GlusterFS]
+    end
+    
+    USERS[Users] --> LB
+    LB --> CB1
+    LB --> CB2
+    CB1 --> V1
+    CB2 --> V2
+    V1 --> NFS
+    V2 --> NFS
+----
+
+NOTE: HA deployment requires session sharing configuration and shared storage backend.
+
+== Monitoring and Observability
+
+=== Health Monitoring
+
+[source,bash]
+----
+# Check service health
+docker compose ps
+
+# Expected output:
+NAME                  STATUS              PORTS
+cloudbeaver           healthy             0.0.0.0:8978->8978/tcp
+cloudbeaver-watchtower Up                 
+----
+
+=== Metrics Collection (Optional)
+
+[source,yaml]
+----
+# Add Prometheus for metrics collection
+prometheus:
+  image: prom/prometheus:latest
+  container_name: prometheus
+  volumes:
+    - ./prometheus.yml:/etc/prometheus/prometheus.yml
+    - prometheus-data:/prometheus
+  ports:
+    - "9090:9090"
+  networks:
+    - cloudbeaver-network
+
+# Add Grafana for visualization
+grafana:
+  image: grafana/grafana:latest
+  container_name: grafana
+  ports:
+    - "3000:3000"
+  volumes:
+    - grafana-data:/var/lib/grafana
+  networks:
+    - cloudbeaver-network
+----
+
+=== Log Aggregation
+
+[source,mermaid]
+----
+graph LR
+    CB[CloudBeaver Logs] --> LA[Log Aggregator]
+    WT[Watchtower Logs] --> LA
+    LA --> LS[Log Storage<br/>Elasticsearch]
+    LS --> VIZ[Visualization<br/>Kibana]
+    VIZ --> ALERT[Alerting<br/>ElastAlert]
+----
+
+== Performance Considerations
+
+=== Resource Limits
+
+[source,yaml]
+----
+# Recommended resource limits for production
+services:
+  cloudbeaver:
+    # ... existing config ...
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 2G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+----
+
+=== Scaling Considerations
+
+[cols="1,2,2", options="header"]
+|===
+|Component |Bottleneck |Solution
+
+|CloudBeaver
+|CPU/Memory
+|Increase resource limits, add replicas
+
+|Database Connections
+|Connection pool
+|Configure connection pool settings
+
+|Storage I/O
+|Volume performance
+|Use SSD-backed storage, separate volumes
+
+|Network
+|Bandwidth
+|Use dedicated network, enable compression
+|===
+
+== Troubleshooting
+
+=== Common Issues
+
+[cols="1,2,2", options="header"]
+|===
+|Issue |Cause |Solution
+
+|Container won't start
+|Port 8978 in use
+|`netstat -an \| findstr 8978` and stop conflicting service
+
+|Health check failing
+|Service not ready
+|Wait 40s for startup period
+
+|PostgreSQL connection error
+|No password provided
+|Ensure password is set in connection settings
+
+|Volume permission error
+|SELinux/AppArmor
+|Add `:z` flag to volumes or configure policies
+
+|Out of memory
+|Insufficient resources
+|Increase memory limits
+
+|Update loop
+|Watchtower misconfiguration
+|Check WATCHTOWER_SCOPE setting
+|===
+
+=== Diagnostic Commands
+
+[source,bash]
+----
+# Check container status
+docker compose ps
+
+# View recent logs
+docker compose logs --tail=50 cloudbeaver
+
+# Inspect container
+docker inspect cloudbeaver
+
+# Check resource usage
+docker stats cloudbeaver
+
+# Validate compose file
+docker compose config
+
+# Test network connectivity
+docker compose exec cloudbeaver wget -O- http://localhost:8978
+----
+
+== Migration and Upgrades
+
+=== Upgrade Process
+
+[source,mermaid]
+----
+sequenceDiagram
+    participant Admin
+    participant Watchtower
+    participant DH as Docker Hub
+    participant CB as CloudBeaver
+    participant Vol as Volumes
+    
+    Note over Admin,Vol: Automatic Upgrade (via Watchtower)
+    
+    loop Every 24h
+        Watchtower->>DH: Check for updates
+        alt Update available
+            DH->>Watchtower: New version found
+            Watchtower->>Admin: Log update start
+            Watchtower->>CB: Stop container gracefully
+            CB->>Vol: Flush pending writes
+            Watchtower->>DH: Pull new image
+            Watchtower->>CB: Start with new image
+            CB->>Vol: Mount existing volumes
+            Watchtower->>Watchtower: Remove old image
+            Watchtower->>Admin: Log update complete
+        end
+    end
+----
+
+=== Manual Upgrade
+
+[source,bash]
+----
+# 1. Backup volumes
+./backup.sh
+
+# 2. Pull latest images
+docker compose pull
+
+# 3. Recreate containers
+docker compose up -d --force-recreate
+
+# 4. Verify health
+docker compose ps
+docker compose logs -f cloudbeaver
+----
+
+=== Rollback Procedure
+
+[source,bash]
+----
+# 1. Stop current version
+docker compose down
+
+# 2. Specify previous version
+# Edit docker-compose.yml:
+# image: dbeaver/cloudbeaver:23.2.0  # instead of :latest
+
+# 3. Start with pinned version
+docker compose up -d
+
+# 4. Restore volumes if needed
+./restore.sh backup-file.tar.gz
+----
+
+== Future Enhancements
+
+=== Roadmap
+
+. *SSL/TLS Support*
+  - Built-in certificate management
+  - Let's Encrypt integration
+
+. *Advanced Monitoring*
+  - Prometheus metrics endpoint
+  - Custom Grafana dashboards
+
+. *Backup Automation*
+  - Scheduled volume backups
+  - S3/Azure Blob integration
+
+. *Multi-Tenancy*
+  - Workspace isolation
+  - Resource quotas
+
+. *High Availability*
+  - Session replication
+  - Shared storage backend
+
+== References
+
+=== External Documentation
+
+* https://dbeaver.com/docs/cloudbeaver/[CloudBeaver Official Documentation]
+* https://github.com/dbeaver/cloudbeaver[CloudBeaver GitHub Repository]
+* https://containrrr.dev/watchtower/[Watchtower Documentation]
+* https://docs.docker.com/compose/[Docker Compose Documentation]
+
+=== Related Documents
+
+* link:README.md[README - Quick Start Guide]
+* link:CONTRIBUTING.adoc[Contributing Guidelines]
+* link:CODE_OF_CONDUCT.md[Code of Conduct]
+
+---
+
+_Document Version: 1.0.0 | Last Updated: 2025-10-23_
