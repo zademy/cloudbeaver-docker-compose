@@ -1,4 +1,4 @@
-= CloudBeaver Docker Setup - Architecture Documentation
+= CloudBeaver Docker Setup with Oracle Database - Architecture Documentation
 :toc: left
 :toclevels: 3
 :icons: font
@@ -6,22 +6,22 @@
 :sectnums:
 :sectlinks:
 :imagesdir: ./docs/images
-:description: Detailed architecture documentation for CloudBeaver Docker deployment
-:keywords: CloudBeaver, Docker, Architecture, Database Management
+:description: Detailed architecture documentation for CloudBeaver Docker deployment with Oracle Database
+:keywords: CloudBeaver, Docker, Oracle, Architecture, Database Management
 :author: CloudBeaver Docker Setup Contributors
-:revdate: 2025-10-23
-:version: 1.0.0
+:revdate: 2025-10-25
+:version: 2.0.0
 :repo-url: https://github.com/zademy/cloudbeaver-docker-compose
 
 == Overview
 
-This document provides a comprehensive architectural overview of the CloudBeaver Docker Compose deployment, including service interactions, data flows, security boundaries, and deployment patterns.
+This document provides a comprehensive architectural overview of the CloudBeaver Docker Compose deployment with Oracle Database 23ai, including service interactions, data flows, security boundaries, and deployment patterns.
 
 NOTE: This is a **free, community-driven open source project** hosted at {repo-url}. Contributions and feedback are welcome!
 
 === Purpose
 
-CloudBeaver Docker Setup provides a production-ready, containerized deployment of CloudBeaver - a web-based database management tool that supports multiple database systems including PostgreSQL, MySQL, MariaDB, SQL Server, Oracle, and others.
+CloudBeaver Docker Setup provides a production-ready, containerized deployment of CloudBeaver with Oracle Database 23ai - a complete web-based database management environment that includes CloudBeaver for managing multiple databases and a pre-configured Oracle Database instance for development and testing.
 
 === Key Components
 
@@ -33,19 +33,23 @@ CloudBeaver Docker Setup provides a production-ready, containerized deployment o
 cloud "User Browser" as browser
 package "Docker Host" {
     RECTANGLE "CloudBeaver\nPort 8978" as cloudbeaver
+    RECTANGLE "Oracle Database 23ai\nPort 1521" as oracle
     RECTANGLE "Watchtower\n(Update Manager)" as watchtower
     database "cloudbeaver-workspace\nVolume" as workspace
     database "cloudbeaver-conf\nVolume" as conf
+    database "cloudbeaver-oracle-data\nVolume" as oracledb
     RECTANGLE "Bridge Network\ncloudbeaver-network" as network
 }
 
-cloud "External Database\n(PostgreSQL, MySQL, etc.)" as extdb
+cloud "External Databases\n(PostgreSQL, MySQL, etc.)" as extdb
 cloud "Docker Hub" as dockerhub
 
 browser --> cloudbeaver : HTTP/HTTPS
 cloudbeaver --> workspace : Read/Write
 cloudbeaver --> conf : Read/Write
-cloudbeaver --> extdb : Database Connection
+cloudbeaver --> oracle : Oracle Connection
+cloudbeaver --> extdb : Other DB Connections
+oracle --> oracledb : Read/Write
 watchtower --> dockerhub : Check Updates
 watchtower ..> cloudbeaver : Update Container
 @enduml
@@ -55,9 +59,10 @@ watchtower ..> cloudbeaver : Update Container
 
 === High-Level Architecture
 
-The system consists of two primary services running in Docker containers:
+The system consists of three primary services running in Docker containers:
 
 . *CloudBeaver Service* - Web-based database management interface
+. *Oracle Database Service* - Oracle Database 23ai with development schema
 . *Watchtower Service* - Automated container update manager
 
 === Component Diagram
@@ -67,20 +72,26 @@ The system consists of two primary services running in Docker containers:
 graph TB
     subgraph "Docker Compose Environment"
         CB[CloudBeaver Container]
+        OR[Oracle Database Container]
         WT[Watchtower Container]
         WSV[Workspace Volume]
         CFV[Config Volume]
+        ODV[Oracle Data Volume]
         NET[Bridge Network]
         
         CB --> WSV
         CB --> CFV
+        OR --> ODV
         CB -.-> NET
+        OR -.-> NET
         WT -.-> NET
         WT -.-> CB
+        CB -.-> OR
     end
     
     USER[Web Browser] -->|Port 8978| CB
-    CB -->|Database Queries| DB[(External Databases)]
+    CB -->|Oracle Queries| OR
+    CB -->|Other DB Queries| DB[(External Databases)]
     WT -->|Pull Updates| DH[Docker Hub]
 ----
 
@@ -174,6 +185,107 @@ healthcheck:
 . Every 30 seconds, attempt wget to `http://localhost:8978`
 . Timeout after 10 seconds if no response
 . Mark unhealthy after 3 consecutive failures
+
+=== Oracle Database Service
+
+==== Purpose
+
+Oracle Database 23ai Free provides a full-featured Oracle Database instance for development, testing, and learning. It includes a pre-configured development user with sample schemas and data.
+
+==== Configuration
+
+[source,yaml]
+----
+oracle-db:
+  image: container-registry.oracle.com/database/free:latest
+  container_name: cloudbeaver-oracle
+  hostname: cloudbeaver-oracle
+  restart: unless-stopped
+  ports:
+    - "1521:1521"
+  environment:
+    - ORACLE_PWD=OraclePassword123
+    - ORACLE_CHARACTERSET=AL32UTF8
+    - ENABLE_ARCHIVELOG=true
+    - ENABLE_FORCE_LOGGING=true
+  volumes:
+    - cloudbeaver-oracle-data:/opt/oracle/oradata
+    - ./scripts/setup:/opt/oracle/scripts/setup
+    - ./scripts/startup:/opt/oracle/scripts/startup
+  shm_size: 1gb
+----
+
+==== Environment Variables
+
+[cols="1,2,1", options="header"]
+|===
+|Variable |Purpose |Default Value
+
+|ORACLE_PWD
+|Database password for SYS, SYSTEM and PDBADMIN users
+|OraclePassword123
+
+|ORACLE_CHARACTERSET
+|Database character set
+|AL32UTF8
+
+|ENABLE_ARCHIVELOG
+|Enable archive log mode
+|true
+
+|ENABLE_FORCE_LOGGING
+|Enable force logging mode
+|true
+|===
+
+==== Volume Mounts
+
+[cols="1,2", options="header"]
+|===
+|Volume |Purpose
+
+|`cloudbeaver-oracle-data:/opt/oracle/oradata`
+|Oracle Database data files, control files, redo logs
+
+|`./scripts/setup:/opt/oracle/scripts/setup`
+|Custom scripts executed once after database creation
+
+|`./scripts/startup:/opt/oracle/scripts/startup`
+|Custom scripts executed on every container startup
+|===
+
+==== Health Check
+
+[source,yaml]
+----
+healthcheck:
+  test: ["CMD", "sh", "-c", "echo 'SELECT 1 FROM DUAL;' | sqlplus -s system/$$ORACLE_PWD@FREE"]
+  interval: 30s
+  timeout: 10s
+  retries: 5
+  start_period: 120s
+----
+
+*Health Check Flow:*
+
+. Wait 120 seconds after container start (Oracle needs more time to initialize)
+. Every 30 seconds, attempt SQL connection to `FREE` database
+. Timeout after 10 seconds if no response
+. Mark unhealthy after 5 consecutive failures
+
+==== Development Schema
+
+The Oracle Database includes a pre-configured development environment:
+
+*User:* `devuser` / `DevPassword123`
+
+*Schema Objects:*
+- Tables: DEPARTMENTS, EMPLOYEES, PROJECTS, EMPLOYEE_PROJECTS
+- Views: V_EMPLOYEE_DETAILS, V_PROJECT_ASSIGNMENTS
+- Procedures: ADD_EMPLOYEE, GET_EMPLOYEE_COUNT
+- Triggers: Automatic timestamp updates
+- Indexes: Performance optimization indexes
+- Sample Data: 4 departments, 4 employees, 3 projects
 
 === Watchtower Service
 
@@ -273,15 +385,18 @@ graph LR
     
     subgraph "Bridge Network: cloudbeaver-network"
         CB[CloudBeaver<br/>172.x.x.2]
-        WT[Watchtower<br/>172.x.x.3]
+        OR[Oracle DB<br/>172.x.x.3]
+        WT[Watchtower<br/>172.x.x.4]
     end
     
     subgraph "External Services"
-        DB[(Databases)]
+        DB[(External Databases)]
         DH[Docker Hub]
     end
     
     EXT -->|Port 8978| CB
+    EXT -->|Port 1521| OR
+    CB -->|Internal| OR
     CB -->|Internal| WT
     CB -->|Database Protocol| DB
     WT -->|HTTPS| DH
@@ -297,6 +412,10 @@ graph LR
 |8978
 |CloudBeaver web interface (HTTP)
 
+|1521
+|1521
+|Oracle Database listener
+
 |N/A
 |N/A
 |Watchtower (no exposed ports)
@@ -304,8 +423,9 @@ graph LR
 
 === Security Boundaries
 
-. *External → Host*: Only port 8978 exposed
+. *External → Host*: Ports 8978 (CloudBeaver) and 1521 (Oracle) exposed
 . *Host → Container*: Isolated bridge network
+. *Container → Container*: Internal communication via bridge network
 . *Container → External*: Outbound allowed for database connections
 . *Watchtower → Docker*: Requires Docker socket access
 
@@ -351,38 +471,74 @@ sequenceDiagram
     end
 ----
 
-=== Database Connection Flow
+=== Oracle Database Connection Flow
 
 [source,mermaid]
 ----
 sequenceDiagram
     actor User
     participant CloudBeaver
-    participant Database
+    participant OracleDB
     participant Workspace
     
-    User->>CloudBeaver: Create new connection
+    User->>CloudBeaver: Create Oracle connection
+    CloudBeaver->>User: Connection form
+    User->>CloudBeaver: Submit (host.docker.internal:1521, FREEPDB1, devuser, DevPassword123)
+    
+    Note over CloudBeaver: Pre-configured connection<br/>with development user
+    
+    CloudBeaver->>OracleDB: Test connection via TNS
+    
+    alt Connection successful
+        OracleDB->>CloudBeaver: Success
+        CloudBeaver->>Workspace: Save connection config
+        CloudBeaver->>User: Connection saved
+    else Connection failed
+        OracleDB->>CloudBeaver: Error (e.g., ORA-12541, auth failure)
+        CloudBeaver->>User: Error message
+        
+        Note over User: Common errors:<br/>- Oracle not ready (wait 5min)<br/>- Invalid credentials<br/>- Service name incorrect
+    end
+    
+    User->>CloudBeaver: Execute SQL query
+    CloudBeaver->>OracleDB: SQL query
+    OracleDB->>CloudBeaver: Result set
+    CloudBeaver->>Workspace: Save query history
+    CloudBeaver->>User: Display results
+----
+
+=== External Database Connection Flow
+
+[source,mermaid]
+----
+sequenceDiagram
+    actor User
+    participant CloudBeaver
+    participant ExternalDB
+    participant Workspace
+    
+    User->>CloudBeaver: Create external connection
     CloudBeaver->>User: Connection form
     User->>CloudBeaver: Submit (host, port, db, user, password)
     
     Note over CloudBeaver: IMPORTANT: Password required<br/>for PostgreSQL SCRAM auth
     
-    CloudBeaver->>Database: Test connection
+    CloudBeaver->>ExternalDB: Test connection
     
     alt Connection successful
-        Database->>CloudBeaver: Success
+        ExternalDB->>CloudBeaver: Success
         CloudBeaver->>Workspace: Save connection config
         CloudBeaver->>User: Connection saved
     else Connection failed
-        Database->>CloudBeaver: Error (e.g., auth failure)
+        ExternalDB->>CloudBeaver: Error (e.g., auth failure)
         CloudBeaver->>User: Error message
         
         Note over User: Common errors:<br/>- No password provided<br/>- Invalid credentials<br/>- Network unreachable
     end
     
     User->>CloudBeaver: Execute query
-    CloudBeaver->>Database: SQL query
-    Database->>CloudBeaver: Result set
+    CloudBeaver->>ExternalDB: SQL query
+    ExternalDB->>CloudBeaver: Result set
     CloudBeaver->>Workspace: Save query history
     CloudBeaver->>User: Display results
 ----
@@ -424,6 +580,10 @@ All persistent data is stored in Docker-managed volumes (not host-mounted paths)
 |cloudbeaver-conf
 |/opt/cloudbeaver/conf
 |Configuration files, connection metadata, user preferences, security settings
+
+|cloudbeaver-oracle-data
+|/opt/oracle/oradata
+|Oracle Database data files, control files, redo logs, archive logs
 |===
 
 === Data Persistence
@@ -434,6 +594,7 @@ graph TB
     subgraph "Docker Volumes"
         WSP[cloudbeaver-workspace]
         CNF[cloudbeaver-conf]
+        ORA[cloudbeaver-oracle-data]
     end
     
     subgraph "Volume Contents"
@@ -447,11 +608,16 @@ graph TB
         CNF --> C2[User accounts]
         CNF --> C3[Settings]
         CNF --> C4[Certificates]
+        
+        ORA --> O1[Data files]
+        ORA --> O2[Control files]
+        ORA --> O3[Redo logs]
+        ORA --> O4[Archive logs]
     end
     
     subgraph "Lifecycle"
         START[Container starts] --> MOUNT[Mount volumes]
-        MOUNT --> RUN[CloudBeaver runs]
+        MOUNT --> RUN[Services run]
         RUN --> SAVE[Save changes]
         SAVE --> PERSIST[Data persists]
         STOP[Container stops] --> PERSIST
@@ -463,17 +629,23 @@ graph TB
 
 [source,bash]
 ----
-# Backup workspace volume
+# Backup CloudBeaver workspace volume
 docker run --rm \
   -v cloudbeaver-workspace:/data \
   -v $(pwd)/backups:/backup \
-  alpine tar czf /backup/workspace-$(date +%Y%m%d).tar.gz /data
+  alpine tar czf /backup/cloudbeaver-workspace-$(date +%Y%m%d).tar.gz /data
 
-# Backup configuration volume
+# Backup CloudBeaver configuration volume
 docker run --rm \
   -v cloudbeaver-conf:/data \
   -v $(pwd)/backups:/backup \
-  alpine tar czf /backup/conf-$(date +%Y%m%d).tar.gz /data
+  alpine tar czf /backup/cloudbeaver-conf-$(date +%Y%m%d).tar.gz /data
+
+# Backup Oracle Database (using Oracle Data Pump)
+docker exec cloudbeaver-oracle expdp system/$ORACLE_PWD@FREEPDB1 FULL=Y DIRECTORY=DATA_PUMP_DIR DUMPFILE=oracle-backup-$(date +%Y%m%d).dmp
+
+# Copy Oracle backup from container
+docker cp cloudbeaver-oracle:/opt/oracle/product/23ai/dbhomeFree/rdbms/log/ ./backups/oracle-logs-$(date +%Y%m%d)/
 ----
 
 == Logging Architecture
@@ -644,6 +816,9 @@ services:
   cloudbeaver:
     # ... existing config ...
   
+  oracle-db:
+    # ... existing Oracle config ...
+  
   postgres:
     image: postgres:16-alpine
     container_name: postgres-db
@@ -672,6 +847,7 @@ services:
       - cloudbeaver-network
 
 volumes:
+  cloudbeaver-oracle-data:
   postgres-data:
   mysql-data:
   # ... existing volumes ...
@@ -815,13 +991,25 @@ services:
 |===
 |Issue |Cause |Solution
 
-|Container won't start
+|CloudBeaver container won't start
 |Port 8978 in use
 |`netstat -an \| findstr 8978` and stop conflicting service
 
-|Health check failing
+|Oracle container won't start
+|Port 1521 in use or insufficient memory
+|`netstat -an \| findstr 1521` and ensure 4GB+ RAM available
+
+|CloudBeaver health check failing
 |Service not ready
 |Wait 40s for startup period
+
+|Oracle health check failing
+|Database not fully initialized
+|Wait 120s for Oracle startup (can take up to 5 minutes)
+
+|Oracle connection error
+|Database not ready or wrong service name
+|Wait for "DATABASE IS READY TO USE" message, use FREEPDB1 as service name
 
 |PostgreSQL connection error
 |No password provided
@@ -832,8 +1020,8 @@ services:
 |Add `:z` flag to volumes or configure policies
 
 |Out of memory
-|Insufficient resources
-|Increase memory limits
+|Insufficient resources (Oracle needs 4GB+)
+|Increase memory limits, ensure 4GB+ RAM available
 
 |Update loop
 |Watchtower misconfiguration
@@ -941,18 +1129,28 @@ docker compose up -d
 . *Advanced Monitoring*
   - Prometheus metrics endpoint
   - Custom Grafana dashboards
+  - Oracle AWR integration
 
 . *Backup Automation*
   - Scheduled volume backups
+  - Oracle RMAN integration
   - S3/Azure Blob integration
 
 . *Multi-Tenancy*
   - Workspace isolation
   - Resource quotas
+  - Oracle PDB isolation
 
 . *High Availability*
   - Session replication
   - Shared storage backend
+  - Oracle Data Guard integration
+
+. *Oracle Database Features*
+  - Oracle Database Vault integration
+  - Oracle Label Security
+  - Oracle Advanced Security
+  - Oracle RAC support
 
 == References
 
@@ -971,4 +1169,4 @@ docker compose up -d
 
 ---
 
-_Document Version: 1.0.0 | Last Updated: 2025-10-23_
+_Document Version: 2.0.0 | Last Updated: 2025-10-25_

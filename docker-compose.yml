@@ -37,6 +37,54 @@ services:
       timeout: 10s
       retries: 3
       start_period: 40s
+    labels:
+      - "com.centurylinklabs.watchtower.scope=cloudbeaver"
+
+  oracle-db:
+    image: container-registry.oracle.com/database/free:latest
+    container_name: cloudbeaver-oracle
+    hostname: cloudbeaver-oracle
+    restart: unless-stopped
+    ports:
+      # Oracle Listener port
+      - "1521:1521"
+    environment:
+      # Database password for SYS, SYSTEM and PDBADMIN users
+      # It's recommended to change this or use secrets
+      - ORACLE_PWD=OraclePassword123
+      
+      # Character set (default: AL32UTF8)
+      - ORACLE_CHARACTERSET=AL32UTF8
+      
+      # Enable archive log mode (default: true)
+      - ENABLE_ARCHIVELOG=true
+      
+      # Enable force logging mode (default: true)
+      - ENABLE_FORCE_LOGGING=true
+    volumes:
+      # Persist database files using Docker managed volume
+      - cloudbeaver-oracle-data:/opt/oracle/oradata
+      
+      # Custom scripts to run after database setup (run once)
+      - ./scripts/setup:/opt/oracle/scripts/setup:ro
+      
+      # Custom scripts to run on every startup
+      - ./scripts/startup:/opt/oracle/scripts/startup:ro
+    healthcheck:
+      test: ["CMD", "sh", "-c", "echo 'SELECT 1 FROM DUAL;' | sqlplus -s system/$$ORACLE_PWD@FREEPDB1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+    # Allocate more shared memory if needed
+    shm_size: 1gb
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "5m"
+        max-file: "2"
+    networks:
+      - cloudbeaver-network
 
   watchtower:
     image: containrrr/watchtower:latest
@@ -87,6 +135,9 @@ volumes:
   cloudbeaver-conf:
     driver: local
     name: cloudbeaver-conf
+  cloudbeaver-oracle-data:
+    driver: local
+    name: cloudbeaver-oracle-data
 
 networks:
   cloudbeaver-network:

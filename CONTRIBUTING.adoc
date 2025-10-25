@@ -1,19 +1,19 @@
-= Contributing to CloudBeaver Docker Setup
+= Contributing to CloudBeaver Docker Setup with Oracle Database
 :toc: left
 :toclevels: 3
 :icons: font
 :source-highlighter: highlightjs
 :sectnums:
 :sectlinks:
-:description: Contributing guidelines for CloudBeaver Docker Setup project
-:keywords: Contributing, Guidelines, Development, Pull Requests
+:description: Contributing guidelines for CloudBeaver Docker Setup with Oracle Database project
+:keywords: Contributing, Guidelines, Development, Oracle Database, Pull Requests
 :author: CloudBeaver Docker Setup Contributors
-:revdate: 2025-10-23
+:revdate: 2025-10-25
 :repo-url: https://github.com/zademy/cloudbeaver-docker-compose
 
 First off, thank you for considering contributing to this project! It's people like you that make this tool better for everyone.
 
-This is a **free, community-driven open source project**. We believe in the power of collaboration and welcome contributions from developers of all skill levels.
+This is a **free, community-driven open source project** that provides a complete database development environment with CloudBeaver and Oracle Database 23ai. We believe in the power of collaboration and welcome contributions from developers of all skill levels.
 
 == Table of Contents
 
@@ -149,6 +149,28 @@ git push origin feature/amazing-feature
 # Verify installations
 docker --version          # Docker 20.10+
 docker compose version    # Docker Compose V2
+
+# Verify available memory (Oracle Database requires 4GB+)
+free -h                  # Linux
+systeminfo | findstr "Total Physical Memory"  # Windows
+
+# Verify available disk space (Oracle Database needs 10GB+)
+df -h                    # Linux
+dir                      # Windows
+----
+
+=== Oracle Account Setup
+
+To work with Oracle Database images, you need an Oracle account:
+
+1. Visit [Oracle Container Registry](https://container-registry.oracle.com/)
+2. Sign up for a free Oracle account
+3. Accept the license terms for Oracle Database Free
+4. Log in to pull Oracle images:
+
+[source,bash]
+----
+docker login container-registry.oracle.com
 ----
 
 === Local Testing
@@ -168,7 +190,7 @@ cd cloud-beaver
 # Validate docker-compose.yml
 docker compose config
 
-# Start services
+# Start services (Oracle Database takes 5+ minutes to initialize)
 docker compose up -d
 
 # View logs
@@ -182,15 +204,36 @@ docker compose logs -f
 # Access CloudBeaver
 # Open http://localhost:8978
 
-# Check health
+# Check service health
 docker compose ps
+
+# Wait for Oracle Database to be ready
+docker compose logs oracle-db | grep "DATABASE IS READY TO USE"
+----
+
+. *Test Oracle Database Connection*
++
+[source,bash]
+----
+# Test Oracle connection from container
+docker exec -it cloudbeaver-oracle sqlplus / as sysdba
+
+# Test development user connection
+docker exec -it cloudbeaver-oracle sqlplus devuser/DevPassword123@FREEPDB1
+
+# Verify sample schema
+SELECT table_name FROM user_tables;
 ----
 
 . *Cleanup*
 +
 [source,bash]
 ----
+# Stop and remove all containers and volumes
 docker compose down -v
+
+# Remove Oracle images (if needed)
+docker rmi container-registry.oracle.com/database/free:latest
 ----
 
 === Testing Checklist
@@ -199,11 +242,16 @@ Before submitting a PR, ensure:
 
 * [ ] `docker compose config` validates without errors
 * [ ] Services start successfully with `docker compose up -d`
-* [ ] Health checks pass
+* [ ] Health checks pass for all services (CloudBeaver, Oracle, Watchtower)
 * [ ] CloudBeaver is accessible at `http://localhost:8978`
-* [ ] Logs show no errors
+* [ ] Oracle Database is ready (wait for "DATABASE IS READY TO USE" message)
+* [ ] Oracle Database connection works with devuser/DevPassword123@FREEPDB1
+* [ ] Sample Oracle schema is accessible (DEPARTMENTS, EMPLOYEES, PROJECTS tables)
+* [ ] Logs show no errors for any service
 * [ ] Documentation is updated (if applicable)
 * [ ] Changes work on both Linux and Windows (if possible)
+* [ ] Oracle Database scripts execute without errors (if modified)
+* [ ] Sufficient system resources available (4GB+ RAM for Oracle)
 
 [#pull-request-process]
 == Pull Request Process
@@ -379,46 +427,70 @@ feat(compose,docs): add backup service and documentation
 [source]
 ----
 cloud-beaver/
-├── docker-compose.yml       # Main configuration
-├── README.md               # Project overview
+├── docker-compose.yml       # Main configuration with CloudBeaver, Oracle, Watchtower
+├── README.md               # Project overview and quick start guide
 ├── LICENSE                 # Apache License 2.0
 ├── CONTRIBUTING.adoc       # This file
 ├── CODE_OF_CONDUCT.md      # Code of conduct
-└── ARCHITECTURE.adoc       # Architecture documentation
+├── ARCHITECTURE.adoc       # Architecture documentation
+└── scripts/               # Oracle Database scripts
+    ├── README.md           # Scripts documentation
+    ├── setup/             # Scripts executed once after database creation
+    │   ├── 01_create_tablespaces.sql
+    │   └── 02_create_dev_user.sql
+    └── startup/           # Scripts executed on every container startup
+        ├── 00_configure_listener.sh
+        └── 01_startup_checks.sql
 ----
 
 == Areas for Contribution
 
 === High Priority
 
-* [ ] Example configurations for different databases
-* [ ] Backup and restore scripts
-* [ ] Monitoring integration examples
-* [ ] HTTPS/TLS setup guides
-* [ ] Multi-environment examples (dev, staging, prod)
+* [ ] Additional Oracle Database scripts (performance tuning, security hardening)
+* [ ] Backup and restore automation for Oracle Database
+* [ ] Monitoring integration examples (Prometheus/Grafana with Oracle metrics)
+* [ ] HTTPS/TLS setup guides for both CloudBeaver and Oracle
+* [ ] Multi-environment examples (dev, staging, prod) with Oracle
+* [ ] Oracle Database security hardening guides
+* [ ] Performance tuning scripts for Oracle Database
+
+=== Oracle Database Specific
+
+* [ ] Additional sample schemas for different use cases
+* [ ] Oracle AWR (Automatic Workload Repository) monitoring setup
+* [ ] Oracle RAC (Real Application Clusters) configuration examples
+* [ ] Oracle Data Guard setup for high availability
+* [ ] Oracle Database Vault integration examples
+* [ ] Oracle Advanced Security configuration guides
+* [ ] Oracle Database upgrade procedures
 
 === Documentation
 
-* [ ] Video tutorials
-* [ ] Troubleshooting guides
-* [ ] Performance tuning guide
-* [ ] Migration guides
-* [ ] FAQ section
+* [ ] Video tutorials for Oracle Database setup
+* [ ] Oracle Database troubleshooting guides
+* [ ] Performance tuning guide for Oracle Database
+* [ ] Migration guides from other databases to Oracle
+* [ ] FAQ section for Oracle Database specific issues
+* [ ] Oracle Database connection troubleshooting
 
 === Testing
 
-* [ ] Automated testing scripts
-* [ ] Integration tests
-* [ ] Performance benchmarks
-* [ ] Security scanning
+* [ ] Automated testing scripts for Oracle Database
+* [ ] Integration tests for Oracle Database functionality
+* [ ] Performance benchmarks for Oracle Database
+* [ ] Security scanning for Oracle Database configuration
+* [ ] Oracle Database schema validation tests
 
 === Features
 
-* [ ] Additional database services (MySQL, MongoDB, etc.)
-* [ ] Prometheus/Grafana monitoring
-* [ ] Backup automation
-* [ ] Multi-instance setup
-* [ ] Kubernetes manifests
+* [ ] Additional database services (MySQL, MongoDB, PostgreSQL) alongside Oracle
+* [ ] Prometheus/Grafana monitoring with Oracle Database metrics
+* [ ] Backup automation with Oracle RMAN integration
+* [ ] Multi-instance setup with Oracle Database
+* [ ] Kubernetes manifests for Oracle Database deployment
+* [ ] Oracle Database connection pooling configuration
+* [ ] Oracle Database clustering examples
 
 == Getting Help
 
@@ -476,26 +548,47 @@ Every contribution, no matter how small, makes a difference. Whether it's fixing
 # Validate configuration
 docker compose config
 
-# Start services
+# Start services (Oracle takes 5+ minutes to initialize)
 docker compose up -d
 
-# View logs
+# View logs for all services
+docker compose logs -f
+
+# View logs for specific service
 docker compose logs -f cloudbeaver
+docker compose logs -f oracle-db
+docker compose logs -f watchtower
 
 # Check status
 docker compose ps
 
+# Wait for Oracle Database to be ready
+docker compose logs oracle-db | grep "DATABASE IS READY TO USE"
+
+# Connect to Oracle Database as SYSDBA
+docker exec -it cloudbeaver-oracle sqlplus / as sysdba
+
+# Connect to Oracle Database as development user
+docker exec -it cloudbeaver-oracle sqlplus devuser/DevPassword123@FREEPDB1
+
 # Stop services
 docker compose down
 
-# Stop and remove volumes (WARNING: deletes data)
+# Stop and remove volumes (WARNING: deletes all data including Oracle)
 docker compose down -v
 
 # Restart services
 docker compose restart
 
+# Restart specific service
+docker compose restart oracle-db
+
 # Pull latest images
 docker compose pull
+
+# Oracle Database specific commands
+docker exec cloudbeaver-oracle lsnrctl status
+docker exec cloudbeaver-oracle lsnrctl services
 ----
 
 === Git Workflow
@@ -572,4 +665,4 @@ git push origin feature/my-feature
 
 '''
 
-_Last Updated: 2025-10-23_
+_Last Updated: 2025-10-25_

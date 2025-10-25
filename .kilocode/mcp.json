@@ -7,15 +7,12 @@
         "@modelcontextprotocol/server-sequential-thinking"
       ]
     },
-    "playwright": {
-      "command": "npx",
-      "args": [
-        "-y",
-        "@playwright/mcp@0.0.38",
-        "--browser=",
-        "--headless=",
-        "--viewport-size="
-      ]
+    "web-search-prime": {
+      "type": "streamable-http",
+      "url": "https://api.z.ai/api/mcp/web_search_prime/mcp",
+      "headers": {
+        "Authorization": "e12e28d7ed084fea87458efe7f65d823.EN4iIwHA7T2Q86c5"
+      }
     }
   }
 }
